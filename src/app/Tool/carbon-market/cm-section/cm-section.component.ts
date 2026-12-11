@@ -5,6 +5,7 @@ import { Assessment, CMAnswer, CMAssessmentQuestion, CMAssessmentQuestionControl
 import { CmSectionThreeComponent } from '../cm-section-three/cm-section-three.component';
 import { AppService } from 'shared/AppService';
 import { Subscription } from 'rxjs';
+import { notifyAutosaveFailed } from '../cm-autosave-failure';
 
 @Component({
   selector: 'app-cm-section',
@@ -558,16 +559,19 @@ export class CmSectionComponent implements OnInit {
           cmResult.isDraft = true;
           cmResult.type = '';
           cmResult.name = '';
-          this.cMAssessmentQuestionControllerServiceProxy.saveResult(cmResult).subscribe(res => {
-            if (res) {
-              if (!this.isEditMode) {
-                if (this.visible === false) {
-                  this.router.navigate(['../carbon-market-tool-edit'], { queryParams: { id: this.assessment.id, isEdit: true, isContinue: true }, relativeTo: this.activatedRoute });
-                } else {
-                  this.readyToNavigate = true;
+          this.cMAssessmentQuestionControllerServiceProxy.saveResult(cmResult).subscribe({
+            next: res => {
+              if (res) {
+                if (!this.isEditMode) {
+                  if (this.visible === false) {
+                    this.router.navigate(['../carbon-market-tool-edit'], { queryParams: { id: this.assessment.id, isEdit: true, isContinue: true }, relativeTo: this.activatedRoute });
+                  } else {
+                    this.readyToNavigate = true;
+                  }
                 }
               }
-            }
+            },
+            error: () => notifyAutosaveFailed(this.messageService),
           })
         }
       })

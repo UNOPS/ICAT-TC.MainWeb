@@ -20,7 +20,7 @@
                         </div>
                         <div class="col-5">
                             <p-dropdown name="data_charData_relavance" #data_charData_relavance="ngModel" placeholder="Select relevance" [(ngModel)]="char.relevance" [options]="relevance" optionLabel="name" appendTo="body" optionValue="value" [required]="true"
-                                (onChange)="onRelevanceChange($event, char); autoSaveResult(category.code, true, category.code, 'prose', char.id, undefined, undefined)"></p-dropdown>
+                                (onChange)="onRelevanceChange(char, category.code)"></p-dropdown>
                         </div>
                         <p class="info-message text-danger" *ngIf="
                                 char.relevance === undefined &&
@@ -710,3 +710,4 @@
 <p-confirmDialog></p-confirmDialog>
 
 <p-confirmDialog key="autosave" header="Confirmation" icon="pi pi-exclamation-triangle"></p-confirmDialog>
+<p-confirmDialog key="relevance" icon="pi pi-exclamation-triangle" [style]="{width: '40vw'}"></p-confirmDialog>

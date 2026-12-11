@@ -11,6 +11,7 @@ import { Subscription } from 'rxjs';
 import { AppService } from 'shared/AppService';
 import { Assessment, AssessmentCMDetailControllerServiceProxy, CMAssessmentQuestion, CMAssessmentQuestionControllerServiceProxy, CMDefaultValue, CMQuestion, CMQuestionControllerServiceProxy, CMResultDto, Category, Characteristics, Institution, InstitutionControllerServiceProxy, InvestorToolControllerServiceProxy, MethodologyAssessmentControllerServiceProxy, OutcomeCategory, PortfolioSdg, SaveCMResultDto, ScoreDto, UniqueCategory, UniqueCharacteristic } from 'shared/service-proxies/service-proxies';
 import { openAuthenticatedUploadedFile } from 'app/shared/authenticated-download.util';
+import { notifyAutosaveFailed } from '../cm-autosave-failure';
 
 
 interface UploadEvent {
@@ -21,6 +22,13 @@ interface UploadEvent {
 interface FileDocument {
   fileName: string
 }
+
+/** Relevance option value for "Not relevant" (see MasterDataService.relevance). */
+const NOT_RELEVANT = 0
+
+/** A process characteristic as the form uses it: relevance is set on it at runtime. */
+type ProcessCharacteristic = UniqueCharacteristic & { relevance?: number }
+
 @Component({
   selector: 'app-cm-section-three',
   templateUrl: './cm-section-three.component.html',
@@ -84,6 +92,8 @@ export class CmSectionThreeComponent implements OnInit {
   fileServerURL: string;
   institutions: Institution[] = [];
   relevance: any[];
+  /** Last relevance saved per process characteristic id, to restore on a cancelled change. */
+  private committedRelevance = new Map<number, number | undefined>();
   adaptation_tooltip: string;
   starting_situation_tooltip: string;
   expected_impact_tooltip: string;
@@ -281,6 +291,7 @@ isLogoutClicked: boolean = false;
                 if (assQ) {
                   let rel = this.relevance.find(o => o.value === assQ?.relevance)
                   char.relevance = rel?.value
+                  this.committedRelevance.set(char.id, char.relevance)
                 }
                 return char
               })
@@ -1097,7 +1108,7 @@ isLogoutClicked: boolean = false;
               let assQ = this.assessmentquestions.find(o => o.characteristic.id === characteristic_result.id)
               if (assQ) {
                 _result.assessmentQuestionId = assQ.id
-                _result.assessmentAnswerId = assQ.assessmentAnswers[0].id
+                _result.assessmentAnswerId = assQ.assessmentAnswers[0]?.id
               }
             }
             result.push(_result)
@@ -1181,12 +1192,15 @@ isLogoutClicked: boolean = false;
           cmResult.type = 'out';
           cmResult.name = name;
           cmResult.expectedGHGMitigation = this.expected_ghg_mitigation
-          this.cMAssessmentQuestionControllerServiceProxy.saveResult(cmResult).subscribe(res => {
-            if (res) {
-              if (!this.isEditMode) {
-                this.router.navigate(['../carbon-market-tool-edit'], { queryParams: { id: this.assessment.id, isEdit: true, isContinue: true }, relativeTo: this.activatedRoute });
+          this.cMAssessmentQuestionControllerServiceProxy.saveResult(cmResult).subscribe({
+            next: res => {
+              if (res) {
+                if (!this.isEditMode) {
+                  this.router.navigate(['../carbon-market-tool-edit'], { queryParams: { id: this.assessment.id, isEdit: true, isContinue: true }, relativeTo: this.activatedRoute });
+                }
               }
-            }
+            },
+            error: () => notifyAutosaveFailed(this.messageService),
           })
         }
       })
@@ -1202,12 +1216,15 @@ isLogoutClicked: boolean = false;
     cmResult.isDraft = isDraft;
     cmResult.type = type;
     cmResult.name = name;
-    this.cMAssessmentQuestionControllerServiceProxy.saveResult(cmResult).subscribe(res => {
-      if (res) {
-        if (!this.isEditMode) {
-          this.router.navigate(['../carbon-market-tool-edit'], { queryParams: { id: this.assessment.id, isEdit: true, isContinue: true }, relativeTo: this.activatedRoute });
+    this.cMAssessmentQuestionControllerServiceProxy.saveResult(cmResult).subscribe({
+      next: res => {
+        if (res) {
+          if (!this.isEditMode) {
+            this.router.navigate(['../carbon-market-tool-edit'], { queryParams: { id: this.assessment.id, isEdit: true, isContinue: true }, relativeTo: this.activatedRoute });
+          }
         }
-      }
+      },
+      error: () => notifyAutosaveFailed(this.messageService),
     })
   }
 
@@ -1248,7 +1265,70 @@ isLogoutClicked: boolean = false;
     }
   }
 
-  onRelevanceChange(event: any, characteristic: any) {
+  /**
+   * Switching a process characteristic to "Not relevant" removes its
+   * guiding-question answers, justifications and evidence (the backend clears
+   * them on save). If there is anything to lose, ask first; on cancel, put
+   * the previous relevance back.
+   */
+  onRelevanceChange(char: ProcessCharacteristic, categoryCode: string) {
+    const previous = this.committedRelevance.get(char.id)
+    const next = char.relevance
+    if (next === NOT_RELEVANT && previous !== NOT_RELEVANT && this.hasProcessInput(char)) {
+      this.confirmationService.confirm({
+        key: 'relevance',
+        header: 'Mark as "Not relevant"?',
+        message: `The answers, justifications and uploaded evidence entered for the guiding questions of "${char.name}" will be removed. This cannot be undone.`,
+        acceptLabel: 'Remove and continue',
+        rejectLabel: 'Cancel',
+        accept: () => this.commitRelevance(char, categoryCode),
+        reject: () => { char.relevance = previous },
+      })
+    } else {
+      this.commitRelevance(char, categoryCode)
+    }
+  }
+
+  private async commitRelevance(char: ProcessCharacteristic, categoryCode: string) {
+    const notRelevant = char.relevance === NOT_RELEVANT
+    if (notRelevant) {
+      this.clearProcessInput(char)
+    }
+    this.committedRelevance.set(char.id, char.relevance)
+    await this.autoSaveResult(categoryCode, true, categoryCode, 'prose', char.id, undefined, undefined)
+    if (notRelevant) {
+      // autoSaveResult reloads the saved rows *before* saving, so clear the
+      // reloaded copy again to match what the server now holds.
+      this.clearProcessInput(char)
+    }
+  }
+
+  private hasProcessInput(char: ProcessCharacteristic): boolean {
+    const entered = char.questions?.some((q: any) =>
+      q.result?.answer?.id !== undefined || q.result?.institution?.id !== undefined || !!q.result?.comment || !!q.result?.filePath)
+    const saved = this.assessmentquestions?.some(o =>
+      o.characteristic?.id === char.id && (!!o.comment || !!o.uploadedDocumentPath || o.assessmentAnswers?.length > 0))
+    return !!entered || !!saved
+  }
+
+  /**
+   * Mirror locally what the backend does for "Not relevant", so that
+   * switching back to a relevant value starts from empty guiding questions
+   * instead of re-showing (and re-submitting) the removed answers.
+   */
+  private clearProcessInput(char: ProcessCharacteristic) {
+    char.questions?.forEach((q: any) => {
+      const characteristic = q.result?.characteristic
+      q.result = new CMResultDto()
+      q.result.characteristic = characteristic
+    })
+    this.assessmentquestions?.forEach(o => {
+      if (o.characteristic?.id === char.id) {
+        o.comment = undefined as any
+        o.uploadedDocumentPath = undefined as any
+        o.assessmentAnswers = []
+      }
+    })
   }
 
   getNotFilledCaution(): string {
