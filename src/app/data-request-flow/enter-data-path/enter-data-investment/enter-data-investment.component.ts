@@ -352,7 +352,17 @@ export class EnterDataInvestmentComponent implements OnInit {
       invest.assumption = this.selectedAssumption
     }
 
-    let res = await this.investorToolControllerServiceProxy.updateInvestorAssessment(invest).toPromise()
+    try {
+      await this.investorToolControllerServiceProxy.updateInvestorAssessment(invest).toPromise()
+    } catch {
+      // Don't mark the request as sent/saved when its value wasn't stored.
+      this.messageService.add({
+        severity: 'error',
+        summary: 'Error',
+        detail: 'Could not save the value, please try again.',
+      });
+      return;
+    }
 
     let inputParameters = new UpdateDeadlineDto();
     inputParameters.ids = [this.selectedId];
