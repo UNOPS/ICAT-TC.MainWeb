@@ -70,8 +70,6 @@ export class RegisterUserComponent implements OnInit {
 
         try {
           newUser.loginProfile=res.id;
-          newUser.password=res.password;
-          newUser.salt=res.salt;
           const a = await this.userControllerService.createExternalUser(newUser).toPromise()
           
         } catch (error) {

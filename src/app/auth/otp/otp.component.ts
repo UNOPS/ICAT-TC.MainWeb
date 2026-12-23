@@ -2,8 +2,7 @@ import { Component, OnInit } from '@angular/core';
 import { NgForm } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { MessageService } from 'primeng/api';
-import { ProfileStatus, RecordStatus } from 'shared/AppService';
-import { AuthControllerServiceProxy, ServiceProxy } from 'shared/service-proxies/auth-service-proxies';
+import { AuthControllerServiceProxy } from 'shared/service-proxies/auth-service-proxies';
 
 @Component({
   selector: 'app-otp',
@@ -20,7 +19,6 @@ export class OtpComponent implements OnInit {
     private activatedRoute:ActivatedRoute,
     private router: Router,
     private authControllerServiceProxy: AuthControllerServiceProxy,
-    private authServiceProxy: ServiceProxy,
     private messageService: MessageService,
 
   ) { }
@@ -72,26 +70,6 @@ export class OtpComponent implements OnInit {
 
   goLogin(){
     this.router.navigate(['../login'], {relativeTo:this.activatedRoute});
-  }
-
-  async getProfileState(userName: string): Promise<number>{
-    const profiles = await this.authServiceProxy.getManyBaseLoginProfileControllerLoginProfile(
-      ['profileState'],
-      undefined,
-      [ "status||$ne||"+RecordStatus.Deleted, "userName||$eq||"+userName],
-      undefined,
-      undefined,
-      undefined,
-      2,
-      0,
-      0,
-      0
-    ).toPromise();
-    if(profiles.count > 0){
-      return profiles.data[0].profileState;
-    }else{
-      return -1;
-    }
   }
 
 }

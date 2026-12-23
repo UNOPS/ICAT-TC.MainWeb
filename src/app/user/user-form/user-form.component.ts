@@ -205,13 +205,7 @@ export class UserFormComponent implements OnInit, AfterViewInit {
 
         this.logProxy.create(authUser).subscribe(
           (res) => {
-            let sa
-            this.authUser.getById(res.id).subscribe((res) => {
-
-            })
             this.user.loginProfile = res.id;
-            this.user.password = res.password;
-            this.user.salt = res.salt;
             this.userController
               .create(this.user)
               .subscribe(
